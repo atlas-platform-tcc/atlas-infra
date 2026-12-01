@@ -17,6 +17,10 @@ ARGOCD_MANIFEST="https://raw.githubusercontent.com/argoproj/argo-cd/v2.13.3/mani
 # pinned for reproducibility; bump deliberately
 INGRESS_MANIFEST="https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.11.3/deploy/static/provider/kind/deploy.yaml"
 
+# Pin the context: on a re-run the current one may point to another cluster.
+KUBE_CONTEXT="kind-$CLUSTER"
+kubectl() { command kubectl --context "$KUBE_CONTEXT" "$@"; }
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
@@ -67,7 +71,7 @@ kubectl apply -f "$ROOT/atlas-gitops/bootstrap/root.yaml"
 
 echo
 echo "Done. Watch reconciliation with:"
-echo "  kubectl -n argocd get applications"
+echo "  kubectl --context $KUBE_CONTEXT -n argocd get applications"
 echo
 echo "Optional — observed state in atlas-api (sync/health). The 'atlas' account is ready;"
 echo "generate its token (a secret, never committed; a new cluster needs a new token):"

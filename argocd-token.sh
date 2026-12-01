@@ -10,6 +10,9 @@
 # Usage:  ./atlas-infra/argocd-token.sh            (EXPIRES_IN_SECONDS=31536000 → 1 year; 0 = never)
 set -euo pipefail
 
+KUBE_CONTEXT="${KUBE_CONTEXT:-kind-atlas-local}"
+kubectl() { command kubectl --context "$KUBE_CONTEXT" "$@"; }
+
 PORT="${PORT:-18083}"
 EXPIRES="${EXPIRES_IN_SECONDS:-31536000}"
 URL="https://localhost:$PORT"

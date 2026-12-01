@@ -15,14 +15,15 @@ on:
 permissions:
   contents: read
 
-# Serialize runs: the local backend state file has no locking, so overlapping
-# applies on the self-hosted runner could corrupt it. Never cancel an in-flight apply.
+# Separate groups: a shared one let a PR plan cancel a pending apply.
 concurrency:
-  group: terraform-apply
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'push' && 'terraform-apply' || format('terraform-plan-{0}', github.event.pull_request.number) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   terraform:
+    # Public repo + self-hosted runner: never plan PRs from forks.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted]
     defaults:
       run:
@@ -35,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2   # need HEAD~1 to diff which svc-*.tf changed (Atlas infra events)
+          fetch-depth: 0   # need the push's `before` commit to diff which svc-*.tf changed (Atlas infra events)
       - uses: hashicorp/setup-terraform@v3
       - name: Terraform init (state persisted outside the runner workdir)
         # The state file lives under $HOME (outside _work), so actions/checkout's
@@ -59,10 +60,16 @@ jobs:
         working-directory: ${{ github.workspace }}
         env:
           ATLAS_API_URL: ${{ vars.ATLAS_API_URL }}
+          BEFORE: ${{ github.event.before }}
         run: |
           API="${ATLAS_API_URL:-http://localhost:8081}"
-          git rev-parse HEAD~1 >/dev/null 2>&1 || { echo "no previous commit — skipping"; exit 0; }
-          git diff --name-status HEAD~1 HEAD -- services/ | while read -r status file; do
+          # Diff the whole push, not only HEAD~1.
+          base="$BEFORE"
+          if [ -z "$base" ] || ! git rev-parse -q --verify "${base}^{commit}" >/dev/null; then
+            base="HEAD~1"
+          fi
+          git rev-parse -q --verify "$base" >/dev/null || { echo "no previous commit — skipping"; exit 0; }
+          git diff --name-status "$base" HEAD -- services/ | while read -r status file; do
             case "$file" in services/svc-*.tf) ;; *) continue ;; esac
             name="$(basename "$file" .tf)"; name="${name#svc-}"
             case "$status" in
